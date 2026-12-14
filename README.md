@@ -59,11 +59,12 @@ Configuração inicialmente validada em:
 
 ## Uso
 
-Consulte primeiro o runbook:
+Para preparar uma VM, sigo o [runbook do Ubuntu](docs/ubuntu-vm-setup.md).
 
-```text
-docs/ubuntu-vm-setup.md
-```
+* [Diagnóstico rápido](docs/ubuntu-vm-setup.md#diagnóstico-rápido) para conferir o que voltou depois de um reboot ou investigar um serviço fora do ar.
+* [Publicar um projeto](docs/ubuntu-vm-setup.md#15-publicar-um-projeto) para subir a aplicação com Compose, ligar ao Nginx e testar o acesso externo.
+
+Nos exemplos deste repositório, uso endereços e domínios fictícios. Mantenho o inventário da VM separado e deixo as credenciais fora do Git.
 
 Para executar somente a instalação automatizada do Docker:
 

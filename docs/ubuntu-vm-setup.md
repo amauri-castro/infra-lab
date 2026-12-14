@@ -456,6 +456,22 @@ Use `~/backups` apenas se houver uma estratégia definida para backups locais; c
 
 # 11. Checklist de validação
 
+## Diagnóstico rápido
+
+Depois de uma atualização ou de um reboot, começo por estes comandos.
+
+| Onde | Comando | O que conferir |
+| --- | --- | --- |
+| Na VM | `uptime` e `uname -r` | O tempo ligado indica se o reboot aconteceu e a versão mostra qual kernel subiu. |
+| Na VM | `sudo dpkg --audit` | Se o comando terminar sem saída, o `dpkg` não encontrou pendências. |
+| Na VM | `systemctl --failed --no-pager` | Espero encontrar zero unidades em falha. Se aparecer alguma, consulto `journalctl -u NOME_DA_UNIDADE -b`. |
+| Na VM | `systemctl is-active docker` e `docker ps -a` | O Docker deve estar `active` e os containers esperados devem estar `Up`. Se algum saiu, confiro `docker logs --tail 50 NOME_DO_CONTAINER`. |
+| Na VM | `curl -sS -I --max-time 5 http://127.0.0.1/` | Uma resposta HTTP mostra que o proxy atende localmente. |
+| Na VM | `sudo ufw status verbose` | Confiro se o firewall está ativo e se as regras correspondem aos serviços que quero expor. |
+| No meu PC | `curl -sS -I --max-time 5 http://IP_DA_VM/` | Uso o IP público. Se funciona na VM e o teste externo expira, confiro o IP e as regras de entrada da OCI e do UFW. |
+
+Para revisar a configuração de cada serviço, uso as verificações abaixo.
+
 ## Host
 
 ```bash
@@ -589,7 +605,78 @@ df -h
 
 ---
 
-# 15. Referências oficiais
+# 15. Publicar um projeto
+
+## Subir a aplicação
+
+Deixo o `compose.yaml` do projeto em `~/apps/meu-projeto/` e o Compose do Nginx em `~/infra/reverse-proxy/`. Antes do deploy, anoto a tag da imagem ou o commit que estava rodando para poder voltar se precisar.
+
+No Compose da aplicação, conecto o serviço web à mesma rede Docker do Nginx e uso um nome único na rede, como `meu-projeto-web`. Neste exemplo, a rede `proxy` já existe e o Nginx está conectado a ela. Mantenho o banco e os demais serviços internos na rede do projeto (`default` no exemplo). A publicação das portas HTTP e HTTPS fica a cargo do Nginx.
+
+```yaml
+services:
+  meu-projeto-web:
+    image: registry.example.com/meu-projeto:1.0.0
+    networks:
+      - default
+      - proxy
+
+networks:
+  proxy:
+    external: true
+```
+
+Antes de subir, troco a imagem de exemplo pela do projeto e confiro se existe uma versão para ARM64. Se o projeto já usa uma rede interna com outro nome, mantenho essa rede no lugar de `default`.
+
+Se o projeto tiver variáveis de ambiente, deixo os valores reais no `.env` da VM, fora do Git. Posso versionar um `.env.example` com os nomes das variáveis e valores fictícios.
+
+```bash
+cd ~/apps/meu-projeto &&
+  docker compose config --quiet &&
+  docker compose up -d &&
+  docker compose ps
+```
+
+## Configurar o Nginx
+
+Confiro no Compose do proxy onde ficam os arquivos de configuração no host e em qual rede o container está. No bloco `server` do projeto, ajusto o domínio e aponto o `proxy_pass` para o nome e a porta interna do serviço web. Neste exemplo, a aplicação escuta na porta `8080`.
+
+```nginx
+server {
+    listen 80;
+    server_name app.example.com;
+
+    location / {
+        proxy_pass http://meu-projeto-web:8080;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+Com a aplicação rodando, valido a configuração antes de recarregar o proxy. O exemplo usa um container chamado `reverse-proxy`.
+
+```bash
+docker exec reverse-proxy nginx -t && docker exec reverse-proxy nginx -s reload
+```
+
+## Testar de fora da VM
+
+Do meu PC, testo o domínio depois de apontar o DNS para a VM. Confiro o status e o conteúdo de uma rota da aplicação. A resposta no IP da VM pode ser do site padrão do Nginx.
+
+```bash
+curl -sS -i --max-time 10 http://app.example.com/
+```
+
+Quando o projeto tiver login ou receber dados sensíveis, configuro o certificado e valido o acesso por HTTPS antes de divulgar a URL.
+
+## Voltar para a versão anterior
+
+Se o deploy mudou o esquema do banco, confiro se a versão anterior da aplicação funciona com o esquema atual antes de voltar. Em seguida, recupero a tag da imagem ou o commit que anotei e subo o Compose de novo. Se a imagem é construída na VM, uso `docker compose up -d --build`. Restauro a configuração anterior do Nginx se ela também mudou, valido e recarrego o proxy. Por fim, repito o teste externo.
+
+---
+
+# 16. Referências oficiais
 
 Consulte sempre a documentação atual antes de preparar uma nova VM, pois versões suportadas, pacotes e procedimentos podem mudar:
 
@@ -598,6 +685,8 @@ Consulte sempre a documentação atual antes de preparar uma nova VM, pois vers�
 - Docker — Logging drivers: https://docs.docker.com/engine/logging/configure/
 - Docker — Local logging driver: https://docs.docker.com/engine/logging/drivers/local/
 - Docker — Packet filtering and firewalls: https://docs.docker.com/engine/network/packet-filtering-firewalls/
+- Docker — Networking in Compose: https://docs.docker.com/compose/how-tos/networking/
+- Nginx — Beginner’s Guide: https://nginx.org/en/docs/beginners_guide.html
 
 ---
 
